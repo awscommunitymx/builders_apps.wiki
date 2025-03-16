@@ -1,5 +1,3 @@
-# AWS Community Day App Ecosystem
-
 ## The Story
 
 **The Challenge:** At the last AWS Community Day Mexico, volunteers were writing attendee badges by hand with markers. The agenda changed throughout the day, but updates weren't communicated effectively. Networking relied on business cards, and sponsors tracked leads using inconsistent methods. Session attendance wasn't tracked at all.
