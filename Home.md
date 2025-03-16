@@ -1,7 +1,4 @@
 # AWS Community Day App Ecosystem
-## Developer Onboarding Guide
-
-> *"A connected event experience for the community, by the community."*
 
 ## The Story
 
