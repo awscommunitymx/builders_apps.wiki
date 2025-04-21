@@ -114,6 +114,10 @@ For effective operation of this system, consider implementing the following moni
    - API latency
    - Connection counts for subscriptions
 
+## Sample API endpoint
+
+https://sessionize.com/api/v2/d3orwuq1/view/Sessions
+
 ## Implementation Considerations
 
 1. **Error Handling**: The Lambda function should implement robust error handling with retry logic for transient failures when accessing the Sessionize API.
