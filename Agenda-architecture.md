@@ -116,7 +116,7 @@ For effective operation of this system, consider implementing the following moni
 
 ## Sample API endpoint
 
-https://sessionize.com/api/v2/d3orwuq1/view/Sessions
+https://sessionize.com/api/v2/d3orwuq1/view/All
 
 ## Implementation Considerations
 
