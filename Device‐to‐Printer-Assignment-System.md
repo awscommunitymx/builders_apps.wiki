@@ -1,105 +1,86 @@
-## Problem Statement
+In previous years where we only had one printer for attendee check in, we relied entirely on Eventbrite. The volunteers in the check in module scanned the QR code of the attendee or searched for a name or their email. This triggered a webhook that sent the attendee data to an SQS queue, consumed by our _server_ attached to the printer and the attendee badge was printed.
 
-During the AWS Community Day event, we need an efficient check-in process that captures attendee information and prints personalized badges. With multiple printer stations, it is necessary to ensure that each station directs print jobs to the correct queue for its assigned printer.
+For the 2025 edition, we are expecting to host more than one thousand attendees, making it impossible to use a single printer to serve the amount of people doing the check in process, and our current architecture doesn't support using multiple printers.
 
-### Simplified Workflow
-- Each station (computer or phone) is pre-configured to handle a specific printer.
-- The station writes attendee information directly to its respective SQS queue.
-- The system marks the attendee as checked in within Eventbrite, but Eventbrite no longer sends a webhook to trigger further actions.
+Current architecture:
+```mermaid
+flowchart TD
+    A[Eventbrite Check-in] -->|Scan QR/Search| B(Webhook)
+    B --> C[SQS Queue]
+    C --> D[Server]
+    D --> E[Single Printer]
+    style E fill:#f96,stroke:#333,stroke-width:2px
+```
 
-## Updated Architecture
-
-![Device-Printer Station Queue System](https://via.placeholder.com/800x400?text=Device-Printer+Station+Queue+System)
-
-### Key Components
-
-1. **Station Application**
-   - Used by volunteers to check in attendees
-   - Pre-configured to write to a specific SQS queue
-   - Sends attendee information (e.g., name, badge details) to the queue
-   - Marks the attendee as checked in within Eventbrite
-
-2. **Printer-Specific SQS Queues**
-   - Each station writes directly to its assigned queue
-   - One queue per physical printer
-   - Simplifies load management and ensures correct routing
-
-3. **Printer Client Software**
-   - Runs on each printer station
-   - Polls the assigned SQS queue
-   - Renders and prints badges
-   - Reports printer and job status for monitoring
-
-## Simplified Check-in Process
-
-1. Attendees arrive at the event check-in station.
-2. Volunteers use a pre-configured device (computer or phone) to:
-   - Search for the attendee in Eventbrite
-   - Check them in within Eventbrite
-   - Send badge information directly to the printer's SQS queue
-3. The printer client software retrieves the job from the queue and prints the badge.
-
-### Architecture Diagram
+## Proposed solution
+To solve this issues, the proposed solution is to ditch Eventbrite for the checkin process and write a custom wrapper that our volunteers will use on the day of the event to check in attendees. This will allow us to give volunteers credentials tied to a specific printer, allowing us to have multiple queues the day of the event.
 
 ```mermaid
 flowchart TD
-    A[Attendee Arrives] --> B[Volunteer at Check-in Station]
-    B --> C[Check-in App on Device 1]
-    B --> D[Check-in App on Device 2]
-    B --> E[Check-in App on Device 3]
-    C --> F[Mark as Checked-in in Eventbrite]
-    C --> G[Send Badge Info to Queue 1]
-    D --> F
-    D --> H[Send Badge Info to Queue 2]
-    E --> F
-    E --> I[Send Badge Info to Queue 3]
-    G --> J[(SQS Queue for Printer 1)]
-    H --> K[(SQS Queue for Printer 2)]
-    I --> L[(SQS Queue for Printer 3)]
-    J --> M[Printer 1 Worker]
-    K --> N[Printer 2 Worker]
-    L --> O[Printer 3 Worker]
-    M --> P[Print Badge 1]
-    N --> Q[Print Badge 2]
-    O --> R[Print Badge 3]
+    F[Eventbrite] --> |order.placed| G[Webhook Lambda]
+    F --> |attendee.updated| G
+    G --> H[(DynamoDB)]
+    H --> |DynamoDB Streams| I[Lambda Function]
+    I --> J[(OpenSearch)]
+    
+    K[Custom Check-in Web App] --> |Search/Scan| L[API Gateway]
+    L --> M[Lambda Function]
+    M --> J
+    M --> H
+    M --> |Mark as checked-in| N{SQS Queues}
+    N --> |Printer 1| O[Printer 1]
+    N --> |Printer 2| P[Printer 2]
+    N --> |Printer 3| Q[Printer 3]
+    
+    R[Script] --> |Import existing users| H
+    
+    style O fill:#f96,stroke:#333,stroke-width:2px
+    style P fill:#f96,stroke:#333,stroke-width:2px
+    style Q fill:#f96,stroke:#333,stroke-width:2px
 ```
 
-## Configuration Details
+## Technical architecture
+The web app used by volunteers needs to support the following flows:
+- Scanning a user's QR code
+- Search a user by their name
+- Search a user by their email
+This requires us to add a search functionality that is fast and reliable. To create this fast check-in process we can make use of the `order.placed` and `attendee.updated` events that the Eventbrite API offers.
 
-1. **Station Setup**
-   - Each station is pre-configured with:
-     - SQS queue name for its assigned printer
-     - Eventbrite API credentials for check-in
-   - Volunteers only need to operate the app without selecting printers.
+When a user places an order in Eventbrite, our webhook will receive the order ID, then we call the `https://www.eventbriteapi.com/v3/orders/[ORDER_ID]/attendees` to get the user profile and write that info to our Dynamo table. At this point of the flow, most of the user information in empty, since Eventbrite asks for the attendee's information in a separate step. The `first_name`, `last_name`, `email`, and `name` fields are guaranteed to be present at this point.
 
-2. **Printer Queue Management**
-   - SQS queues are created during setup, one per printer.
-   - Each queue handles jobs exclusively for its assigned printer, ensuring simplicity and reliability.
+Right after the user places an order, they will be shown a screen asking for more information. This will trigger the `attendee.updated` event, we then can query the `https://www.eventbriteapi.com/v3/events/[EVENT_ID]/attendees/[ATTENDEE_ID]/` endpoint and get the `gender`, `company`, and `cell_phone` fields as well as the fields present in the first step.
 
-3. **Printer Client Software**
-   - Polls the assigned queue at regular intervals.
-   - Processes badge information and sends it to the printer.
-   - Monitors printer status and logs errors for troubleshooting.
+We will need a lambda function that responds to these webhook event and store the information in our dynamo table. Additionally, a lambda function will be triggered with dynamo streams when a user item changes and store the `first_name`, `last_name`, and `email` in an OpenSearch Serverless cluster.
 
-## Advantages
+The frontend application will query this OpenSearch indexes, and a lambda function will start the check-in process, marking the user as checked-in and sending the user info to the SQS queue tagged with the appropiate printer
 
-- **Eliminates Webhook Dependency**: Eventbrite no longer sends webhooks, reducing external dependencies.
-- **Simplified Workflow**: Each station directly writes to its printer queue, removing intermediate steps.
-- **Improved Reliability**: Dedicated printer queues ensure that jobs are routed correctly without additional logic.
-- **Load Isolation**: Each station operates independently, reducing the risk of bottlenecks.
+```mermaid
+sequenceDiagram
+    participant User
+    participant Eventbrite
+    participant Webhook
+    participant DynamoDB
+    participant OpenSearch
+    participant CheckinApp
+    participant Printer
+    
+    User->>Eventbrite: Places order
+    Eventbrite->>Webhook: order.placed event
+    Webhook->>DynamoDB: Store basic info
+    DynamoDB->>OpenSearch: Index user data
+    
+    User->>Eventbrite: Updates profile
+    Eventbrite->>Webhook: attendee.updated event
+    Webhook->>DynamoDB: Update user info
+    DynamoDB->>OpenSearch: Update indexed data
+    
+    User->>CheckinApp: Present QR code
+    CheckinApp->>OpenSearch: Search user
+    OpenSearch->>CheckinApp: Return user data
+    CheckinApp->>DynamoDB: Mark as checked-in
+    CheckinApp->>Printer: Send to specific printer queue
+    Printer->>User: Print badge
+```
 
-## Implementation Tasks
-
-1. Develop the check-in application for stations.
-2. Configure printer-specific SQS queues.
-3. Implement printer client software to poll queues and print badges.
-4. Integrate Eventbrite API for attendee check-in.
-5. Test end-to-end workflow with multiple stations and printers.
-6. Monitor and log queue and printer operations.
-
-## Future Enhancements
-
-- Add monitoring dashboards for queue depths and printer status.
-- Implement retry mechanisms for failed print jobs.
-- Introduce a fallback mechanism for printer failures.
-- Optimize polling intervals for printer software.
+### Support for existing orders
+Since there are already more than 500 orders at the time this document was written, we need a script to poll the existing users from the Eventbrite attendees endpoint `https://www.eventbriteapi.com/v3/events/[EVENT_ID]/attendees/` and write this info in dynamo. All this information will be automatically indexed in the OpenSearch cluster by the dynamo streams handler.
