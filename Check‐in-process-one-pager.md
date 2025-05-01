@@ -84,3 +84,162 @@ sequenceDiagram
 
 ### Support for existing orders
 Since there are already more than 500 orders at the time this document was written, we need a script to poll the existing users from the Eventbrite attendees endpoint `https://www.eventbriteapi.com/v3/events/[EVENT_ID]/attendees/` and write this info in dynamo. All this information will be automatically indexed in the OpenSearch cluster by the dynamo streams handler.
+
+## Webhooks
+
+### `order.placed`
+
+Example payload
+
+```json
+{
+	"api_url": "https://www.eventbriteapi.com/v3/orders/12348484523/",
+	"config": {
+		"webhook_id": "14293353",
+		"endpoint_url": "https://sebastianmarines.free.beeceptor.com",
+		"action": "order.placed",
+		"user_id": "1715983222873"
+	}
+}
+```
+
+When we receive this payload, we need to extract the `api_url` field and append `attendees/` to the URL. For example, for the previous payload the _processed_ url would be `https://www.eventbriteapi.com/v3/orders/12348484523/attendees/`. This will give us the API endpoint to query the attendee information for this order.
+
+Then, we can query this endpoint and get the following:
+
+```json
+{
+    "pagination": {
+        "object_count": 1,
+        "page_number": 1,
+        "page_size": 50,
+        "page_count": 1,
+        "has_more_items": false
+    },
+    "attendees": [
+        {
+            "costs": {},
+            "resource_uri": "https://www.eventbriteapi.com/v3/orders/12348484523/attendees/20220251343/",
+            "id": "20220251343",
+            "changed": "2025-05-01T00:10:39Z",
+            "created": "2025-05-01T00:10:39Z",
+            "quantity": 1,
+            "variant_id": null,
+            "profile": {
+                "first_name": "Info Requested",
+                "last_name": "Info Requested",
+                "email": "Info Requested",
+                "name": "Info Requested Info Requested",
+                "addresses": {}
+            },
+            "barcodes": [
+                {
+                    "status": "unused",
+                    "barcode": "1234848452320220251343001",
+                    "created": "2025-05-01T00:10:42Z",
+                    "changed": "2025-05-01T00:10:42Z",
+                    "checkin_type": 0,
+                    "is_printed": false,
+                    "qr_code_url": "https://www.eventbriteapi.com/qrcode/1234848452320220251343001/?sig=[REDACTED]"
+                }
+            ],
+           ...
+        }
+    ]
+}
+```
+
+### `attendee.updated`
+
+Example payload
+
+```json
+{
+	"config": {
+		"webhook_id": "14293353",
+		"action": "attendee.updated",
+		"endpoint_url": "https://sebastianmarines.free.beeceptor.com",
+		"user_id": "1715983222873"
+	},
+	"api_url": "https://www.eventbriteapi.com/v3/events/1263605089839/attendees/20220251343/"
+}
+```
+
+When we query the API URL:
+
+```json
+{
+    "costs": {},
+    "resource_uri": "https://www.eventbriteapi.com/v3/events/1263605089839/attendees/20220251343/",
+    "id": "20220251343",
+    "changed": "2025-05-01T00:27:23Z",
+    "created": "2025-05-01T00:10:39Z",
+    "quantity": 1,
+    "variant_id": null,
+    "profile": {
+        "first_name": "John",
+        "last_name": "Doe",
+        "addresses": {},
+        "gender": "male",
+        "company": "Amazon",
+        "name": "John Doe",
+        "cell_phone": "1111111111",
+        "email": "builders@awscommunity.mx",
+        "job_title": "Cloud Engineer"
+    },
+    "barcodes": [
+        {
+            "status": "unused",
+            "barcode": "1234848452320220251343001",
+            "created": "2025-05-01T00:10:42Z",
+            "changed": "2025-05-01T00:10:42Z",
+            "checkin_type": 0,
+            "is_printed": false
+        }
+    ],
+    "answers": [
+        {
+            "answer": "Meetup.com",
+            "question": "¿Cómo te enteraste del evento?",
+            "type": "multiple_choice",
+            "question_id": "290491363"
+        },
+        {
+            "question": "Staff: ¿A qué equipo perteneces?",
+            "type": "text",
+            "question_id": "291000073"
+        },
+        {
+            "question": "AWS Community: ¿A qué programa perteneces?",
+            "type": "multiple_choice",
+            "question_id": "291000193"
+        },
+        {
+            "question": "¿A qué AWS User Group perteneces?",
+            "type": "multiple_choice",
+            "question_id": "291012273"
+        },
+        {
+            "question": "¿Cuál comunidad?",
+            "type": "text",
+            "question_id": "290494743"
+        },
+        {
+            "question": "¿Cuál AWS User Group?",
+            "type": "multiple_choice",
+            "question_id": "290494753"
+        },
+        {
+            "question": "¿Quién?",
+            "type": "text",
+            "question_id": "290494763"
+        },
+        {
+            "question": "¿Cuál?",
+            "type": "text",
+            "question_id": "290494783"
+        }
+    ],
+    ...
+}
+```
