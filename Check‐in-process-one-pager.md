@@ -107,6 +107,9 @@ When we receive this payload, we need to extract the `api_url` field and append 
 
 Then, we can query this endpoint and get the following:
 
+> [!WARNING] 
+> If profile information shows "Info requested", fail and try in a few seconds
+
 ```json
 {
     "pagination": {
