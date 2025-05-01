@@ -144,6 +144,9 @@ Then, we can query this endpoint and get the following:
                 }
             ],
            ...
+           "event_id": "1263605089839",
+           "order_id": "12348618343",
+           "ticket_class_id": "2368027203"
         }
     ]
 }
@@ -243,3 +246,15 @@ When we query the API URL:
     ...
 }
 ```
+
+## Ticket classes
+
+| Ticket ID    | Class             |
+|--------------|------------------|
+| 2263813303   | Asistente general|
+| 2368016273   | Sponsor          |
+| 2368023593   | Speaker          |
+| 2368027203   | Staff            |
+| 2368025563   | Community        |
+| 2368030673   | VIP              |
+| 2368030773   | Volunteer        |
